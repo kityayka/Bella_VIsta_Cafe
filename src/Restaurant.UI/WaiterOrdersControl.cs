@@ -1,24 +1,42 @@
+using System.Collections.Generic;
 using Restaurant.Core;
 using Restaurant.Services;
 
 namespace Restaurant.UI;
 
-/// <summary>Рабочее место официанта: ведение заказов выбранного стола.</summary>
+/// <summary>
+/// Рабочее место официанта в стиле iiko: слева — список заказов, по центру — текущий
+/// чек, справа — меню плитками-«карточками». Блюда добавляются кликом по карточке;
+/// блюда из стоп-листа отображаются серыми и недоступны.
+/// </summary>
 public class WaiterOrdersControl : UserControl, IReloadable
 {
+    private static readonly Color[] Palette =
+    {
+        Color.FromArgb(198, 80, 80), Color.FromArgb(224, 150, 70),
+        Color.FromArgb(70, 140, 200), Color.FromArgb(150, 110, 190),
+        Color.FromArgb(90, 160, 110), Color.FromArgb(180, 120, 60),
+    };
+
     private readonly OrderService _orders = new();
     private readonly MenuService _menu = new();
     private readonly ShiftService _shifts = new();
 
     private readonly DataGridView _orderGrid = Ui.Grid();
     private readonly DataGridView _itemGrid = Ui.Grid();
-    private readonly TextBox _dishSearch = new() { Width = 240 };
-    private readonly ComboBox _dishBox = new() { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly NumericUpDown _qty = new() { Minimum = 1, Maximum = 50, Value = 1, Width = 60 };
-    private readonly Label _totalLbl = new() { AutoSize = true, Font = new Font("Segoe UI", 11F, FontStyle.Bold), Margin = new Padding(8, 8, 0, 0) };
+    private readonly TextBox _search = new() { Width = 300 };
+    private readonly FlowLayoutPanel _cards = new()
+    {
+        Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = new Padding(6)
+    };
+    private readonly Label _totalLbl = new()
+    {
+        Dock = DockStyle.Right, AutoSize = false, Width = 240, TextAlign = ContentAlignment.MiddleRight,
+        Font = new Font("Segoe UI", 12F, FontStyle.Bold), Padding = new Padding(0, 0, 12, 0)
+    };
 
     private int? _currentOrderId;
-    private List<Dish> _allDishes = new();   // полный список для фильтрации по поиску
+    private List<Dish> _allDishes = new();
 
     public WaiterOrdersControl()
     {
@@ -32,46 +50,40 @@ public class WaiterOrdersControl : UserControl, IReloadable
 
         _orderGrid.SelectionChanged += (_, _) => LoadItems();
 
-        // Правая колонка фиксированной ширины; высота баров рассчитана на две строки
-        // кнопок, чтобы они не перекрывались таблицей в узкой колонке.
-        var right = new Panel { Dock = DockStyle.Fill };
-        var addBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 132, Padding = new Padding(4), WrapContents = true };
-        var add = Ui.Btn("Добавить блюдо", 150);
-        add.Click += (_, _) => AddDish();
-        var del = Ui.Btn("Убрать блюдо", 130); del.BackColor = Color.Gray;
-        del.Click += (_, _) => RemoveDish();
-        _dishSearch.TextChanged += (_, _) => ApplyDishFilter();
-        addBar.Controls.Add(new Label { Text = "Поиск:", AutoSize = true, Margin = new Padding(4, 10, 2, 0) });
-        addBar.Controls.Add(_dishSearch);
-        addBar.SetFlowBreak(_dishSearch, true);
-        addBar.Controls.Add(new Label { Text = "Блюдо:", AutoSize = true, Margin = new Padding(4, 10, 2, 0) });
-        addBar.Controls.Add(_dishBox);
-        addBar.Controls.Add(new Label { Text = "Порций:", AutoSize = true, Margin = new Padding(8, 10, 2, 0) });
-        addBar.Controls.Add(_qty);
-        addBar.SetFlowBreak(_qty, true);   // кнопки — на отдельную строку
-        addBar.Controls.Add(add);
-        addBar.Controls.Add(del);
-
-        var actionBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 84, Padding = new Padding(4), WrapContents = true };
-        var place = Ui.Btn("Оформить заказ", 150);
+        // Центральная колонка — текущий чек с действиями снизу.
+        var center = new Panel { Dock = DockStyle.Fill };
+        var actionBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(4) };
+        var place = Ui.Btn("Оформить", 130);
         place.Click += (_, _) => PlaceOrder();
         var cancel = Ui.Btn("Отменить заказ", 150); cancel.BackColor = Color.Gray;
         cancel.Click += (_, _) => CancelOrder();
+        var del = Ui.Btn("Убрать блюдо", 140); del.BackColor = Color.Gray;
+        del.Click += (_, _) => RemoveDish();
         actionBar.Controls.Add(place);
         actionBar.Controls.Add(cancel);
-        actionBar.SetFlowBreak(cancel, true);
-        actionBar.Controls.Add(_totalLbl);
+        actionBar.Controls.Add(del);
+        var totalBar = new Panel { Dock = DockStyle.Bottom, Height = 40, BackColor = Color.FromArgb(245, 247, 250) };
+        totalBar.Controls.Add(_totalLbl);
+        center.Controls.Add(_itemGrid);
+        center.Controls.Add(totalBar);
+        center.Controls.Add(actionBar);
 
-        // Сначала заполняющая таблица, затем док-панели сверху/снизу (порядок важен).
-        right.Controls.Add(_itemGrid);
-        right.Controls.Add(addBar);
-        right.Controls.Add(actionBar);
+        // Правая колонка — меню плитками с поиском.
+        var menuPanel = new Panel { Dock = DockStyle.Fill };
+        var searchBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6) };
+        _search.TextChanged += (_, _) => BuildCards();
+        searchBar.Controls.Add(new Label { Text = "Поиск блюда:", AutoSize = true, Margin = new Padding(2, 8, 4, 0) });
+        searchBar.Controls.Add(_search);
+        menuPanel.Controls.Add(_cards);
+        menuPanel.Controls.Add(searchBar);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 470));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 560));
         root.Controls.Add(_orderGrid, 0, 0);
-        root.Controls.Add(right, 1, 0);
+        root.Controls.Add(center, 1, 0);
+        root.Controls.Add(menuPanel, 2, 0);
 
         Controls.Add(root);
         Controls.Add(top);
@@ -81,6 +93,7 @@ public class WaiterOrdersControl : UserControl, IReloadable
     {
         try
         {
+            int keep = _currentOrderId ?? -1;
             int waiterId = AppSession.Current!.Id;
             _orderGrid.DataSource = _orders.GetActiveForWaiter(waiterId)
                 .Select(o => new
@@ -92,23 +105,56 @@ public class WaiterOrdersControl : UserControl, IReloadable
                     Сумма = o.OrderTotal
                 }).ToList();
 
-            _allDishes = _menu.GetDishes(onlyActive: true);
-            ApplyDishFilter();
+            // сохранить выбор текущего заказа после перезагрузки
+            foreach (DataGridViewRow row in _orderGrid.Rows)
+                if (row.Cells["Id"].Value is int id && id == keep)
+                { row.Selected = true; break; }
+
+            _allDishes = _menu.GetDishes(onlyActive: false);
+            BuildCards();
             LoadItems();
         }
         catch (Exception ex) { Ui.Error(ex.Message); }
     }
 
-    /// <summary>Фильтрует список блюд в выпадающем списке по строке поиска.</summary>
-    private void ApplyDishFilter()
+    /// <summary>Строит сетку карточек блюд с учётом поиска и стоп-листа.</summary>
+    private void BuildCards()
     {
-        string q = _dishSearch.Text.Trim();
-        var filtered = string.IsNullOrEmpty(q)
+        _cards.SuspendLayout();
+        _cards.Controls.Clear();
+        string q = _search.Text.Trim();
+        var list = string.IsNullOrEmpty(q)
             ? _allDishes
             : _allDishes.Where(d => d.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        _dishBox.DataSource = filtered;
-        _dishBox.DisplayMember = nameof(Dish.Name);
-        if (filtered.Count == 0) _dishBox.SelectedIndex = -1;
+
+        foreach (var dish in list)
+        {
+            bool available = dish.IsActive && dish.Quantity > 0;
+            var card = new Button
+            {
+                Width = 168, Height = 62, Margin = new Padding(5),
+                FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+                Tag = dish
+            };
+            card.FlatAppearance.BorderSize = 0;
+            if (available)
+            {
+                card.BackColor = Palette[(dish.CategoryId - 1) % Palette.Length];
+                card.Text = $"{dish.Name}\n{dish.BasePrice:N0} ₽";
+            }
+            else
+            {
+                card.BackColor = Color.FromArgb(205, 208, 212);
+                card.ForeColor = Color.FromArgb(90, 90, 90);
+                card.Text = $"{dish.Name}\n{(dish.IsActive ? "нет на складе" : "СТОП")}";
+                card.Enabled = false;
+            }
+            card.Click += (_, _) => AddDishCard(dish);
+            _cards.Controls.Add(card);
+        }
+        _cards.ResumeLayout();
     }
 
     private void LoadItems()
@@ -127,7 +173,7 @@ public class WaiterOrdersControl : UserControl, IReloadable
             }).ToList();
             if (_itemGrid.Columns["DishName"] != null) _itemGrid.Columns["DishName"]!.HeaderText = "Блюдо";
             if (_itemGrid.Columns["Quantity"] != null) _itemGrid.Columns["Quantity"]!.HeaderText = "Порций";
-            _totalLbl.Text = $"Итого: {items.Sum(i => i.LineTotal):N2} руб.";
+            _totalLbl.Text = $"Итого: {items.Sum(i => i.LineTotal):N2} ₽";
         }
         else
         {
@@ -137,10 +183,18 @@ public class WaiterOrdersControl : UserControl, IReloadable
         }
     }
 
+    private void AddDishCard(Dish dish)
+    {
+        if (_currentOrderId is null) { Ui.Error("Сначала создайте или выберите заказ."); return; }
+        if (!dish.IsActive) { Ui.Error($"Блюдо «{dish.Name}» в стоп-листе."); return; }
+        var r = _orders.AddItem(_currentOrderId.Value, dish.Id, 1);
+        if (!r.Success) Ui.Error(r.Message);
+        Reload();
+    }
+
     private void CreateOrder()
     {
-        // Заказ можно создать только на стол, закреплённый за официантом в его смене:
-        // именно по этому закреплению определяется официант заказа.
+        // Заказ можно создать только на стол, закреплённый за официантом в его смене.
         var myTables = _shifts.GetAssignedTables(AppSession.Current!.Id, DateTime.Today);
         if (myTables.Count == 0)
         {
@@ -150,15 +204,8 @@ public class WaiterOrdersControl : UserControl, IReloadable
         using var dlg = new PickTableForm(myTables);
         if (dlg.ShowDialog() != DialogResult.OK || dlg.SelectedTable is null) return;
         int id = _orders.Create(dlg.SelectedTable.Id);
+        _currentOrderId = id;
         Ui.Info($"Создан заказ №{id} к столу №{dlg.SelectedTable.Number}.");
-        Reload();
-    }
-
-    private void AddDish()
-    {
-        if (_currentOrderId is null) { Ui.Error("Выберите заказ."); return; }
-        if (_dishBox.SelectedItem is not Dish dish) { Ui.Error("Выберите блюдо."); return; }
-        Ui.Show(_orders.AddItem(_currentOrderId.Value, dish.Id, (int)_qty.Value));
         Reload();
     }
 
@@ -166,7 +213,7 @@ public class WaiterOrdersControl : UserControl, IReloadable
     {
         if (_currentOrderId is null) { Ui.Error("Выберите заказ."); return; }
         if (_itemGrid.CurrentRow?.Cells["DishName"].Value is not string dishName) { Ui.Error("Выберите позицию."); return; }
-        var dish = _menu.GetDishes().FirstOrDefault(d => d.Name == dishName);
+        var dish = _allDishes.FirstOrDefault(d => d.Name == dishName);
         if (dish is null) return;
         Ui.Show(_orders.RemoveItem(_currentOrderId.Value, dish.Id));
         Reload();

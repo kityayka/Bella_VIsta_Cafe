@@ -51,6 +51,15 @@ public class MenuService
         _repo.UpdatePrice(dishId, price);
         return OperationResult.Ok("Цена обновлена.");
     }
+
+    /// <summary>Стоп-лист: перевести блюдо в недоступное (false) или вернуть в меню (true).</summary>
+    public OperationResult SetAvailable(int dishId, bool available)
+    {
+        _repo.SetDishActive(dishId, available);
+        return OperationResult.Ok(available
+            ? "Блюдо возвращено в меню."
+            : "Блюдо добавлено в стоп-лист.");
+    }
 }
 
 /// <summary>Сервис отчётов «Статистика».</summary>

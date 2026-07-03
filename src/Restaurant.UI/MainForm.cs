@@ -98,6 +98,7 @@ public class MainForm : Form
                 items.Add(("Схема зала", () => new HallSchemeControl()));
                 items.Add(("Брони", () => new ReservationsControl(clientMode: false)));
                 items.Add(("Меню и склад", () => new MenuControl()));
+                items.Add(("Стоп-лист", () => new StopListControl()));
                 items.Add(("Смены", () => new ShiftControl(adminMode: true)));
                 items.Add(("Пользователи", () => new UsersControl()));
                 items.Add(("Отчёты", () => new ReportsControl()));
@@ -107,6 +108,7 @@ public class MainForm : Form
                 items.Add(("Брони", () => new ReservationsControl(clientMode: false)));
                 items.Add(("Заказы", () => new WaiterOrdersControl()));
                 items.Add(("Счета и оплата", () => new BillingControl()));
+                items.Add(("Стоп-лист", () => new StopListControl()));
                 items.Add(("Моя смена", () => new ShiftControl(adminMode: false)));
                 break;
             case RoleCode.Kitchen:

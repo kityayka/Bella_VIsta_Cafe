@@ -21,6 +21,16 @@ public class BillingService
         return OperationResult.Ok($"Счёт №{id} сформирован на сумму {total:N2} руб.");
     }
 
+    /// <summary>Дозаполняет открытый счёт готовыми заказами (перед оплатой).</summary>
+    public OperationResult AddOrders(int billId, List<int> orderIds)
+    {
+        if (orderIds.Count == 0)
+            return OperationResult.Fail("Нет новых готовых заказов для добавления в счёт.");
+        _repo.AddOrdersToBill(billId, orderIds);
+        decimal total = _repo.GetBillTotal(billId);
+        return OperationResult.Ok($"В счёт №{billId} добавлено заказов: {orderIds.Count}. Новая сумма: {total:N2} руб.");
+    }
+
     /// <summary>
     /// Оплачивает счёт и формирует чек. Возвращает текст чека для печати/отображения.
     /// </summary>

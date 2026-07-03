@@ -34,6 +34,17 @@ public class BillingRepository
             WHERE status = 'OPEN' ORDER BY created_at").ToList();
     }
 
+    /// <summary>Дозаполнение сформированного счёта: добавляет заказы в открытый счёт.</summary>
+    public void AddOrdersToBill(int billId, IEnumerable<int> orderIds)
+    {
+        using var c = Db.Open();
+        using var tx = c.BeginTransaction();
+        foreach (var oid in orderIds)
+            c.Execute("INSERT INTO bill_orders(bill_id, order_id) VALUES (@billId, @oid) ON CONFLICT DO NOTHING",
+                new { billId, oid }, tx);
+        tx.Commit();
+    }
+
     /// <summary>Сумма счёта (вычисляется представлением v_bill_totals).</summary>
     public decimal GetBillTotal(int billId)
     {

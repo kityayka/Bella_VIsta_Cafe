@@ -60,4 +60,11 @@ public class MenuRepository
         using var c = Db.Open();
         c.Execute("UPDATE dishes SET base_price = @price WHERE id = @dishId", new { dishId, price });
     }
+
+    /// <summary>Доступность блюда: is_active=false означает «в стоп-листе».</summary>
+    public void SetDishActive(int dishId, bool active)
+    {
+        using var c = Db.Open();
+        c.Execute("UPDATE dishes SET is_active = @active WHERE id = @dishId", new { dishId, active });
+    }
 }

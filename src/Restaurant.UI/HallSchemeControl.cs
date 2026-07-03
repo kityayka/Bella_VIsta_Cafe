@@ -33,7 +33,7 @@ public class HallSchemeControl : UserControl, IReloadable
         bar.Controls.Add(_time);
         bar.Controls.Add(apply);
         bar.Controls.Add(MakeLegend());
-        bar.Controls.Add(new Label { Text = "Нажмите на стол, чтобы посмотреть его брони и закреплённого официанта.",
+        bar.Controls.Add(new Label { Text = "Нажмите на стол, чтобы посмотреть брони, официанта и оформить новую бронь.",
             AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(24, 8, 0, 0) });
 
         _canvas.Paint += DrawScheme;
@@ -56,6 +56,7 @@ public class HallSchemeControl : UserControl, IReloadable
         if (t is null) return;
         using var dlg = new TableInfoForm(t, _date.Value, _reservations, _shifts);
         dlg.ShowDialog();
+        if (dlg.Changed) Reload();   // появилась новая бронь — обновляем подсветку
     }
 
     private static Control MakeLegend()
@@ -110,16 +111,29 @@ public class HallSchemeControl : UserControl, IReloadable
     }
 }
 
-/// <summary>Окно сведений о столе: закреплённый официант и брони на выбранную дату.</summary>
+/// <summary>
+/// Окно стола: закреплённый официант, брони на выбранную дату и форма создания
+/// новой брони на этот стол (по клику на схеме зала).
+/// </summary>
 public class TableInfoForm : Form
 {
+    /// <summary>Была ли создана новая бронь (чтобы обновить схему зала).</summary>
+    public bool Changed { get; private set; }
+
+    private readonly DataGridView _grid = Ui.Grid();
+    private readonly ReservationService _reservations;
+    private readonly RestaurantTable _table;
+    private readonly DateTime _date;
+
     public TableInfoForm(RestaurantTable table, DateTime date, ReservationService reservations, ShiftService shifts)
     {
+        _reservations = reservations; _table = table; _date = date;
+
         Text = $"Стол №{table.Number}";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
-        ClientSize = new Size(440, 360);
+        ClientSize = new Size(460, 540);
         Font = new Font("Segoe UI", 10F);
 
         string waiter = shifts.GetWaiterForTable(table.Id, date) ?? "не закреплён";
@@ -130,9 +144,25 @@ public class TableInfoForm : Form
                    $"Дата: {date:dd.MM.yyyy}\nОфициант: {waiter}",
             Font = new Font("Segoe UI", 10F, FontStyle.Bold)
         };
+        var caption = new Label { Dock = DockStyle.Top, Height = 24, Text = "Брони на эту дату:", Padding = new Padding(10, 2, 0, 0) };
 
-        var grid = Ui.Grid();
-        grid.DataSource = reservations.GetByTableAndDate(table.Id, date)
+        var booking = BuildBookingPanel();
+        var close = Ui.Btn("Закрыть", 440);
+        close.Dock = DockStyle.Bottom;
+        close.Click += (_, _) => Close();
+
+        Controls.Add(_grid);
+        Controls.Add(caption);
+        Controls.Add(header);
+        Controls.Add(booking);
+        Controls.Add(close);
+
+        RefreshGrid();
+    }
+
+    private void RefreshGrid()
+    {
+        _grid.DataSource = _reservations.GetByTableAndDate(_table.Id, _date)
             .Select(r => new
             {
                 r.Id,
@@ -141,15 +171,51 @@ public class TableInfoForm : Form
                 Окончание = r.EndTime.ToString("HH:mm"),
                 Гостей = r.GuestsCount
             }).ToList();
+    }
 
-        var caption = new Label { Dock = DockStyle.Top, Height = 24, Text = "Брони на эту дату:", Padding = new Padding(10, 2, 0, 0) };
-        var close = Ui.Btn("Закрыть", 420);
-        close.Dock = DockStyle.Bottom;
-        close.Click += (_, _) => Close();
+    private Panel BuildBookingPanel()
+    {
+        var p = new Panel { Dock = DockStyle.Bottom, Height = 210, BackColor = Color.FromArgb(245, 247, 250) };
+        p.Controls.Add(new Label { Text = "Новая бронь на этот стол", Location = new Point(12, 8), AutoSize = true,
+            Font = new Font("Segoe UI", 10F, FontStyle.Bold) });
 
-        Controls.Add(grid);
-        Controls.Add(caption);
-        Controls.Add(header);
-        Controls.Add(close);
+        var guest = new TextBox { Location = new Point(110, 40), Width = 320 };
+        var phone = new TextBox { Location = new Point(110, 72), Width = 320 };
+        var guests = new NumericUpDown { Location = new Point(110, 104), Width = 70, Minimum = 1, Maximum = _table.Seats, Value = 1 };
+        var start = new DateTimePicker { Location = new Point(110, 136), Width = 90, Format = DateTimePickerFormat.Time, ShowUpDown = true };
+        var end = new DateTimePicker { Location = new Point(300, 136), Width = 90, Format = DateTimePickerFormat.Time, ShowUpDown = true };
+        start.Value = DateTime.Today.AddHours(12);
+        end.Value = DateTime.Today.AddHours(14);
+
+        p.Controls.Add(new Label { Text = "Гость:", Location = new Point(12, 43), AutoSize = true });
+        p.Controls.Add(guest);
+        p.Controls.Add(new Label { Text = "Телефон:", Location = new Point(12, 75), AutoSize = true });
+        p.Controls.Add(phone);
+        p.Controls.Add(new Label { Text = "Гостей:", Location = new Point(12, 106), AutoSize = true });
+        p.Controls.Add(guests);
+        p.Controls.Add(new Label { Text = "Начало:", Location = new Point(12, 138), AutoSize = true });
+        p.Controls.Add(start);
+        p.Controls.Add(new Label { Text = "до", Location = new Point(272, 138), AutoSize = true });
+        p.Controls.Add(end);
+
+        var book = Ui.Btn("Забронировать", 200);
+        book.Location = new Point(110, 172);
+        book.Click += (_, _) =>
+        {
+            var r = _reservations.Create(guest.Text,
+                string.IsNullOrWhiteSpace(phone.Text) ? null : phone.Text.Trim(),
+                (int)guests.Value, _date,
+                TimeOnly.FromDateTime(start.Value), TimeOnly.FromDateTime(end.Value),
+                new List<int> { _table.Id });
+            Ui.Show(r);
+            if (r.Success)
+            {
+                Changed = true;
+                guest.Clear(); phone.Clear();
+                RefreshGrid();
+            }
+        };
+        p.Controls.Add(book);
+        return p;
     }
 }

@@ -20,11 +20,14 @@ public class BillingControl : UserControl, IReloadable
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8) };
         var makeBill = Ui.Btn("Сформировать счёт по столу", 230);
         makeBill.Click += (_, _) => CreateBill();
+        var addTo = Ui.Btn("Дозаполнить счёт", 170);
+        addTo.Click += (_, _) => AddToBill();
         var pay = Ui.Btn("Оплатить счёт", 150);
         pay.Click += (_, _) => Pay();
         var refresh = Ui.Btn("Обновить", 110); refresh.BackColor = Color.Gray;
         refresh.Click += (_, _) => Reload();
         top.Controls.Add(makeBill);
+        top.Controls.Add(addTo);
         top.Controls.Add(pay);
         top.Controls.Add(refresh);
 
@@ -66,6 +69,18 @@ public class BillingControl : UserControl, IReloadable
         var sameTable = _orders.GetBillable().Where(o => o.TableNumber == order.TableNumber).Select(o => o.Id).ToList();
         var r = _billing.CreateBill(sameTable);
         Ui.Show(r);
+        Reload();
+    }
+
+    private void AddToBill()
+    {
+        if (_openBills.CurrentRow?.Cells["Id"].Value is not int billId) { Ui.Error("Выберите открытый счёт."); return; }
+        if (_openBills.CurrentRow?.Cells["Стол"].Value is not int tableNo) { Ui.Error("Не удалось определить стол счёта."); return; }
+
+        // Готовые заказы того же стола, ещё не привязанные ни к одному счёту.
+        var ready = _orders.GetBillable().Where(o => o.TableNumber == tableNo).Select(o => o.Id).ToList();
+        if (ready.Count == 0) { Ui.Info($"Для стола №{tableNo} нет новых готовых заказов для дозаполнения."); return; }
+        Ui.Show(_billing.AddOrders(billId, ready));
         Reload();
     }
 
