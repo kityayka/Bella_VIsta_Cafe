@@ -94,6 +94,7 @@ public class WaiterOrdersControl : UserControl, IReloadable
         try
         {
             int keep = _currentOrderId ?? -1;
+            int cardsScroll = -_cards.AutoScrollPosition.Y;   // текущая прокрутка меню
             int waiterId = AppSession.Current!.Id;
             _orderGrid.DataSource = _orders.GetActiveForWaiter(waiterId)
                 .Select(o => new
@@ -105,13 +106,16 @@ public class WaiterOrdersControl : UserControl, IReloadable
                     Сумма = o.OrderTotal
                 }).ToList();
 
-            // сохранить выбор текущего заказа после перезагрузки
+            // Восстановить выбранный заказ через CurrentCell (это двигает CurrentRow,
+            // из которого берётся текущий заказ), иначе после перепривязки выбор
+            // слетал бы на первую строку и блюда добавлялись бы не в тот заказ.
             foreach (DataGridViewRow row in _orderGrid.Rows)
                 if (row.Cells["Id"].Value is int id && id == keep)
-                { row.Selected = true; break; }
+                { _orderGrid.CurrentCell = row.Cells["Id"]; break; }
 
             _allDishes = _menu.GetDishes(onlyActive: false);
             BuildCards();
+            _cards.AutoScrollPosition = new Point(0, cardsScroll);
             LoadItems();
         }
         catch (Exception ex) { Ui.Error(ex.Message); }

@@ -30,7 +30,7 @@ internal static class Ui
     /// <summary>Создаёт настроенную таблицу для отображения данных только для чтения.</summary>
     public static DataGridView Grid()
     {
-        return new DataGridView
+        var g = new DataGridView
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
@@ -43,8 +43,26 @@ internal static class Ui
             RowHeadersVisible = false,
             BackgroundColor = Color.White,
             BorderStyle = BorderStyle.None,
-            AllowUserToOrderColumns = false
+            AllowUserToOrderColumns = false,
+            EnableHeadersVisualStyles = false,
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            GridColor = Color.FromArgb(230, 233, 238),
+            Font = new Font("Segoe UI", 10F),
+            ColumnHeadersHeight = 36,
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing
         };
+        g.ColumnHeadersDefaultCellStyle.BackColor = Header;
+        g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        g.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
+        g.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+        g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        g.DefaultCellStyle.SelectionBackColor = Accent;
+        g.DefaultCellStyle.SelectionForeColor = Color.White;
+        g.DefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
+        g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(245, 247, 250);
+        g.RowTemplate.Height = 30;
+        return g;
     }
 
     /// <summary>Создаёт акцентную кнопку.</summary>
